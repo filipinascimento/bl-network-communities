@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/brainlife/abcd-spec"><img src="https://img.shields.io/badge/ABCD_Spec-v1.1-green.svg" alt="ABCD Spec v1.1"></a>
-  <a href="https://doi.org/10.25663/brainlife.app.290"><img src="https://img.shields.io/badge/Brainlife-brainlife.app.290-blue.svg" alt="Run on brainlife.io"></a>
+  <a href="https://brainlife.io/app/6b0cea503f1eed74866a9257"><img src="https://img.shields.io/badge/Brainlife-0.3.1-blue.svg" alt="Run version 0.3.1 on brainlife.io"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-see_LICENSE-lightgrey.svg" alt="License"></a>
 </p>
 
@@ -24,7 +24,7 @@ Reads JGF networks and assigns each node a community label. Louvain and stochast
 | **Outputs** | `generic/network` |
 | **Container** | `filsilva/cxnetwork:0.2.0` |
 | **Resources** | 1 CPUs · 6 GB memory · 1 h walltime |
-| **Run it** | [doi.org/10.25663/brainlife.app.290](https://doi.org/10.25663/brainlife.app.290) |
+| **Run it** | [Brainlife 0.3.1](https://brainlife.io/app/6b0cea503f1eed74866a9257) |
 
 #### Inputs
 
@@ -57,7 +57,7 @@ Reads JGF networks and assigns each node a community label. Louvain and stochast
 
 ### On brainlife.io
 
-Open the App at [doi.org/10.25663/brainlife.app.290](https://doi.org/10.25663/brainlife.app.290), choose `generic/network` from your project, set the parameters and press **Execute**. The results are saved to your project as `generic/network`.
+Open the App at [Brainlife 0.3.1](https://brainlife.io/app/6b0cea503f1eed74866a9257), choose `generic/network` from your project, set the parameters and press **Execute**. The results are saved to your project as `generic/network`.
 
 ### Locally
 
@@ -91,7 +91,7 @@ SBM treats edge weights as real-valued covariates; they are not edge counts.
 
 If you use this App, please cite it, the software it builds on and brainlife.io:
 
-- Network Communities. brainlife.io App. [doi:10.25663/brainlife.app.290](https://doi.org/10.25663/brainlife.app.290)
+- Network Communities. Original brainlife.io app. [doi:10.25663/brainlife.app.290](https://doi.org/10.25663/brainlife.app.290)
 - Blondel VD, Guillaume JL, Lambiotte R, Lefebvre E. Fast unfolding of communities in large networks. J Stat Mech P10008 (2008). [doi:10.1088/1742-5468/2008/10/P10008](https://doi.org/10.1088/1742-5468/2008/10/P10008)
 - Rosvall M, Bergstrom CT. Maps of random walks on complex networks reveal community structure. PNAS 105(4):1118-1123 (2008). [doi:10.1073/pnas.0706851105](https://doi.org/10.1073/pnas.0706851105)
 - Rubinov M, Sporns O. Weight-conserving characterization of complex functional brain networks. NeuroImage 56(4):2068-2079 (2011). [doi:10.1016/j.neuroimage.2011.03.069](https://doi.org/10.1016/j.neuroimage.2011.03.069)
