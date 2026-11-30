@@ -3,17 +3,14 @@
 import sys
 import os.path
 from os.path import join as PJ
-import re
 import json
 import numpy as np
 from tqdm import tqdm
 import igraph as ig
 import louvain
 import math
-import jgf
-import graph_tool as gt;
-import graph_tool.inference as gtInference;
-# import infomap
+import jgf.igraph
+from inspect import signature
 
 
 def isFloat(value):
@@ -22,7 +19,7 @@ def isFloat(value):
 	try:
 		numericValue = float(value)
 		return np.isfinite(numericValue)
-	except ValueError:
+	except (ValueError, TypeError):
 		return False
 
 
@@ -32,7 +29,7 @@ class NumpyEncoder(json.JSONEncoder):
 			np.int16, np.int32, np.int64, np.uint8,
 			np.uint16, np.uint32, np.uint64)):
 			ret = int(obj)
-		elif isinstance(obj, (np.float_, np.float16, np.float32, np.float64)):
+		elif isinstance(obj, (np.floating,)):
 			ret = float(obj)
 		elif isinstance(obj, (np.ndarray,)): 
 			ret = obj.tolist()
@@ -139,76 +136,52 @@ def louvain_find_partition_multiplex(graphs, partition_type,layer_weights=None, 
 
 
 
-def SBMMinimizeMembership(graphs,layerWeights=None, weightMode = "real-normal"):
-	layered = (len(graphs)>1)
-	
+def SBMMinimizeMembership(graphs, layerWeights=None, weightMode="real-normal"):
+	try:
+		import graph_tool.all as gt
+	except ImportError:
+		exitAppWithError("The sbm method requires graph-tool.")
+
+	layered = len(graphs) > 1
 	graph = graphs[0]
-	vertexCount = graph.vcount()
-	
 	g = gt.Graph(directed=graph.is_directed())
-	for _ in range(vertexCount):
-		g.add_vertex()
+	g.add_vertex(graph.vcount())
 
-	weighted = "weights" in graph.edge_attributes()
-	if(weighted):
-		weightsProperty = g.new_edge_property("double")
+	weighted = "weight" in graph.edge_attributes()
+	weightsProperty = g.new_edge_property("double") if weighted else None
+	layerProperty = g.new_edge_property("int32_t") if layered else None
 
-	if(layered):
-		layerProperty = g.new_edge_property("int32_t")
-	
 	for graphIndex, graph in enumerate(graphs):
-		if(weighted):
-			weightMultiplier = 1
-			if(layered and layerWeights is not None):
-				weightMultiplier = layerWeights[graphIndex]
+		weightMultiplier = layerWeights[graphIndex] if layered and layerWeights is not None else 1
 		for edge in graph.es:
-			gedge = g.add_edge(edge.source,edge.target)
-			if(weighted):
-				weight = weightMultiplier*edge["weight"]
-				weightsProperty[gedge] = weight
-			if(layered):
+			gedge = g.add_edge(edge.source, edge.target)
+			if weighted:
+				weightsProperty[gedge] = weightMultiplier * edge["weight"]
+			if layered:
 				layerProperty[gedge] = graphIndex
-	if(weighted):
-		g.edge_properties["weight"] = weightsProperty
-	if(layered):
-		g.edge_properties["layer"] = layerProperty
-	
-	state_args = {}
-	if(weighted):
-		state_args["recs"] = [g.ep.weight]
-		state_args["rec_types"] = [weightMode]
 
-	if(layered):
-		state_args["ec"] = g.ep.layer
-		state_args["layers"] = True
-	# print(state_args)
-	state = gtInference.minimize.minimize_blockmodel_dl(g,deg_corr=True, layers=layered, state_args=state_args);
+	state_args = {"deg_corr": True}
+	if weighted:
+		state_args["recs"] = [weightsProperty]
+		state_args["rec_types"] = [weightMode]
+	if layered:
+		state_args["ec"] = layerProperty
+
+	minimize = gt.minimize_blockmodel_dl
+	if "state" in signature(minimize).parameters:
+		state_type = gt.LayeredBlockState if layered else gt.BlockState
+		if layered:
+			state_args["independent"] = True
+		state = minimize(g, state=state_type, state_args=state_args)
+	else:
+		# Compatibility with the graph-tool API used by the registered container.
+		del state_args["deg_corr"]
+		if layered:
+			state_args["layers"] = True
+		state = minimize(g, deg_corr=True, layers=layered, state_args=state_args)
 	return list(state.get_blocks())
 
 
-# def infomapMembership(g, parameters):
-# 	vertexCount = g.vcount()
-# 	infomapSimple = infomap.Infomap(parameters)
-# 	infomapSimple.setVerbosity(0)
-# 	infoNetwork = infomapSimple.network()
-# 	for nodeIndex in range(0,vertexCount):
-# 		infoNetwork.addNode(nodeIndex)
-# 	weighted = "weights" in g.edge_attributes()
-# 	for edge in edges:
-# 		weight = 1.0
-# 		if(weighted):
-# 			weight = edge["weight"];
-# 		infoNetwork.addLink(edge.source, edge.target)
-
-# 	infomapSimple.run()
-# 	membership = [0]*vertexCount
-# 	# print("Result")
-# 	# print("\n#node module")
-# 	for node in infomapSimple.iterTree():
-# 		if node.isLeaf():
-# 			# print((node.physicalId,node.moduleIndex()));
-# 			membership[node.physicalId] = node.moduleIndex();
-# 	return membership;
 
 configFilename = "config.json"
 argCount = len(sys.argv)
@@ -247,35 +220,45 @@ if("assymetric-negative" in config):
 	assymetricNegativeWeights = config["assymetric-negative"]
 
 networks = jgf.igraph.load(config["network"], compressed=True)
+if not networks:
+	exitAppWithError("No network found in data.")
 
 outputNetworks = []
 
 for network in tqdm(networks):
 	weighted = "weight" in network.edge_attributes()
+	if weighted:
+		# Some JGF producers omit equivalent unit weights, but a present weight
+		# column must have a finite value for every edge.
+		try:
+			edge_weights = np.asarray(network.es["weight"], dtype=float)
+		except (ValueError, TypeError):
+			exitAppWithError("Edge weights must be finite numbers.")
+		if not np.isfinite(edge_weights).all():
+			exitAppWithError("Edge weights must be finite numbers.")
+		network.es["weight"] = edge_weights.tolist()
+	signed = weighted and np.any(edge_weights < 0)
+	has_layers = "layer" in network.edge_attributes() and network.ecount() > 0
 	layered = False
-	if(weighted):
-		signed = np.any(np.array(network.es["weight"])<0)
-		if(signed):
-			network_pos = network.subgraph_edges(network.es.select(weight_gt = 0), delete_vertices=False)
-			network_neg = network.subgraph_edges(network.es.select(weight_lt = 0), delete_vertices=False)
-			network_neg.es['weight'] = [-w for w in network_neg.es['weight']]
-			layerNetworks = [network_pos,network_neg]
-			layerWeights = [1,-1]
-			layerNames = ["positive","negative"]
-			layered=True
-	if("layer" in network.edge_attributes()):
-		if("edge-layer-weights" in network.attributes()):
-			layerNames = list(network["edge-layer-weights"].keys())
-			layerWeights = list(network["edge-layer-weights"].values())
-		else:
-			layerNames = list(set(network.es["layer"]))
-			layerWeights = [1]*len(layerNames)
-		layerNetworks = []
-		for layerIndex,layerName in enumerate(layerNames):
-			layerNetwork = network.subgraph_edges(network.es.select(layer_eq = layerName), delete_vertices=False)
-			layerNetworks.append(layerNetwork)
+	if communiMethod == "louvain" and signed:
+		if has_layers:
+			exitAppWithError("Signed networks with explicit layers require the sbm method.")
+		network_pos = network.subgraph_edges(network.es.select(weight_gt=0), delete_vertices=False)
+		network_neg = network.subgraph_edges(network.es.select(weight_lt=0), delete_vertices=False)
+		network_neg.es["weight"] = [-w for w in network_neg.es["weight"]]
+		layerNetworks = [network_pos, network_neg]
+		layerWeights = [1, -1]
 		layered = True
-	
+	elif has_layers and communiMethod in ("louvain", "sbm"):
+		provided = network["edge-layer-weights"] if "edge-layer-weights" in network.attributes() else {}
+		layerNames = list(dict.fromkeys(network.es["layer"]))
+		layerWeights = [provided.get(name, provided.get(str(name), 1)) for name in layerNames]
+		layerNetworks = [
+			network.subgraph_edges(network.es.select(layer_eq=name), delete_vertices=False)
+			for name in layerNames
+		]
+		layered = True
+
 	if(communiMethod=="louvain"):
 # 			optimiser = louvain.Optimiser()
 # 				diff = optimiser.optimise_partition_multiplex(
@@ -286,7 +269,7 @@ for network in tqdm(networks):
 		partitionFunction = louvain.ModularityVertexPartition
 		if(louvain_quality_function=="modularity"):
 			partitionFunction = louvain.ModularityVertexPartition
-			if(layered and assymetricNegativeWeights):
+			if(signed and assymetricNegativeWeights):
 				layerSizes = [g.ecount() for g in layerNetworks]
 				allCount = np.sum(layerSizes)
 				modularityWeights = [layerWeights[layerIndex]*layerSizes[layerIndex]/allCount for layerIndex in range(len(layerWeights))]
@@ -294,7 +277,7 @@ for network in tqdm(networks):
 		elif(louvain_quality_function=="rbconfiguration"):
 			partitionFunction = louvain.RBConfigurationVertexPartition
 			hasResolution = True
-			if(layered and assymetricNegativeWeights):
+			if(signed and assymetricNegativeWeights):
 				layerSizes = [g.ecount() for g in layerNetworks]
 				allCount = np.sum(layerSizes)
 				modularityWeights = [layerWeights[layerIndex]/allCount for layerIndex in range(len(layerWeights))]
@@ -302,7 +285,7 @@ for network in tqdm(networks):
 		elif(louvain_quality_function=="rber"):
 			partitionFunction = louvain.RBERVertexPartition
 			hasResolution = True
-			if(layered and assymetricNegativeWeights):
+			if(signed and assymetricNegativeWeights):
 				layerSizes = [g.ecount() for g in layerNetworks]
 				allCount = np.sum(layerSizes)
 				modularityWeights = [layerWeights[layerIndex]/allCount for layerIndex in range(len(layerWeights))]
@@ -310,7 +293,7 @@ for network in tqdm(networks):
 		elif(louvain_quality_function=="cpm"):
 			partitionFunction = louvain.CPMVertexPartition
 			hasResolution = True
-			if(layered and assymetricNegativeWeights):
+			if(signed and assymetricNegativeWeights):
 				layerSizes = [g.ecount() for g in layerNetworks]
 				allCount = np.sum(layerSizes)
 				modularityWeights = [layerWeights[layerIndex]/allCount for layerIndex in range(len(layerWeights))]
@@ -323,7 +306,7 @@ for network in tqdm(networks):
 		elif(louvain_quality_function=="surprise"):
 			partitionFunction = louvain.SurpriseVertexPartition
 			hasResolution = False
-			if(layered and assymetricNegativeWeights):
+			if(signed and assymetricNegativeWeights):
 				layerSizes = [g.ecount() for g in layerNetworks]
 				allCount = np.sum(layerSizes)
 				modularityWeights = [layerWeights[layerIndex]/allCount for layerIndex in range(len(layerWeights))]
@@ -331,26 +314,25 @@ for network in tqdm(networks):
 		else:
 			exitAppWithError("Invalid louvain method.")
 		
-		if(layered):
-			if(hasResolution):
-				membership, improv = louvain_find_partition_multiplex(layerNetworks,partitionFunction,
-					layer_weights=modularityWeights,resolution_parameter=louvain_resolution,weights="weight")
-			else:
-				membership, improv = louvain_find_partition_multiplex(layerNetworks,partitionFunction,
-					layer_weights=modularityWeights,weights="weight")
+		kwargs = {}
+		if weighted:
+			kwargs["weights"] = "weight"
+		if hasResolution:
+			kwargs["resolution_parameter"] = louvain_resolution
+		if layered:
+			membership, _ = louvain_find_partition_multiplex(
+				layerNetworks, partitionFunction, layer_weights=modularityWeights, **kwargs)
 		else:
-			if(hasResolution):
-				membership = louvain.find_partition(network,partitionFunction,
-					weights="weight",resolution_parameter=louvain_resolution).membership
-			else:
-				membership = louvain.find_partition(network,partitionFunction,
-					weights="weight").membership
-	
+			membership = louvain.find_partition(network, partitionFunction, **kwargs).membership
+
 	elif(communiMethod=="infomap"):
-		if(signed):
+		if signed:
 			exitAppWithError("Infomap does not work for negative weights.")
-		else:
-			membership = network.community_infomap(edge_weights="weight",trials=infomap_trials).membership
+		if has_layers:
+			exitAppWithError("Infomap does not use explicit layers. Select louvain or sbm.")
+		membership = network.community_infomap(
+			edge_weights="weight" if weighted else None, trials=infomap_trials).membership
+
 	elif(communiMethod=="sbm"):
 		if(layered):
 			membership = SBMMinimizeMembership(layerNetworks,layerWeights = layerWeights)

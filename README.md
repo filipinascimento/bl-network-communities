@@ -2,7 +2,20 @@
 [![Run on Brainlife.io](https://img.shields.io/badge/Brainlife-bl.app.1-blue.svg)](https://doi.org/10.25663/brainlife.app.290)
 
 # Network Communities
-Obtain the community structure for networks using the Louvain or Infomap methods. Negative weights are supported only for Louvain.
+Obtain the community structure of networks with Louvain, Infomap, or a
+stochastic block model (SBM). The app preserves the input graphs and writes a
+`Community` label for every vertex.
+
+- **Louvain** supports weighted input, including negative weights for
+  non-layered graphs. Use `modularity`, `rbconfiguration`, `rber`, `cpm`, or
+  `surprise` for weighted input; `significance` is unweighted only. `cpm` is
+  the Constant Potts Model. The `assymetric-negative` setting only changes the
+  relative contributions of the positive and negative layers of a signed graph.
+- **Infomap** supports unweighted input and nonnegative edge weights. It does
+  not support signed or explicitly layered inputs.
+- **SBM** supports directed and undirected input, explicit edge layers, and
+  positive or negative numerical edge weights as real-valued covariates.
+  It requires the `graph-tool` package.
 
 ### Authors
 - [Filipi N. Silva](https://filipinascimento.github.io)
